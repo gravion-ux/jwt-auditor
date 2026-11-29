@@ -9,6 +9,8 @@
 > **Status: Active** — maintained flagship. The auditor remains offline
 > and defensive by design; new checks must preserve that boundary.
 
+**Problem it solves:** JWT flaws hide in plain sight — jwt-auditor checks tokens for alg=none, algorithm confusion, weak secrets and kid injection, and scores the risk. Try the bundled examples in [`examples/`](examples/).
+
 ![Demo](docs/demo.png)
 
 *Demo: Auditing a token signed with a weak secret, from the bundled examples.*
