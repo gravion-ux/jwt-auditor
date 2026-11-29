@@ -177,3 +177,41 @@ one-time Sponsor tier.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Case study
+
+**Problem.** JWT misconfigurations — `alg=none`, empty signatures, weak
+HMAC secrets, missing expiry — keep appearing in real assessments
+because tokens are opaque and rarely reviewed after issuance.
+
+**Design decisions.**
+
+- **Fully offline.** The auditor decodes and checks tokens locally; no
+  token ever leaves the machine, which matters because tokens are
+  credentials.
+- **Exploit-shaped checks, defensive execution.** Checks mirror the
+  failure modes seen in real CVEs (algorithm confusion, dictionary-
+  crackable HMAC secrets, unsafe headers, lifetime problems) but only
+  report them; the tool never forges or replays tokens.
+- **Small dictionary, honest verdicts.** The bundled wordlist catches
+  the secrets that actually fall in practice and says so plainly when a
+  secret survives it, instead of claiming strength it cannot prove.
+- **Zero runtime dependencies.** Python standard library only.
+
+**Threat model and scope.** Audit tokens from systems you own or are
+authorised to assess. Treat sample tokens as secrets: the bundled
+examples are synthetic and safe to share.
+
+**Test strategy.** 38 automated tests cover decoding, every check,
+dictionary behaviour, report rendering, and CLI exit codes. CI enforces
+at least 85% coverage and runs CodeQL on every push.
+
+**Measured outcomes.** The bundled weak-secret example is flagged with
+its cracked secret and remediation steps; the healthy example passes
+clean. See `examples/` for both. Full test suite: 38 passed.
+
+**One-command setup.**
+
+```bash
+pip install -e . && jwt-auditor audit examples/weak-secret.txt
+```
