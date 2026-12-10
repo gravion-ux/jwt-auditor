@@ -143,6 +143,63 @@ def check_duplicate_keys(token):
     return findings
 
 
+# Pattern to detect NaN, Infinity, and -Infinity in raw JSON text.
+# These are not valid JSON per RFC 8259 but some parsers accept them,
+# creating parser differentials between services.
+# We use negative lookbehind/lookahead to avoid matching inside identifiers.
+# We also check for string context separately.
+_NAN_INFINITY_RE = re.compile(r"(?<![a-zA-Z0-9_])(?:-?Infinity|NaN)(?![a-zA-Z0-9_])")
+
+
+def _is_inside_string(text: str, pos: int) -> bool:
+    """Check if position pos in text is inside a JSON string (odd number of unescaped quotes before it)."""
+    # Count unescaped double quotes before pos
+    in_escape = False
+    quote_count = 0
+    for i, ch in enumerate(text[:pos]):
+        if in_escape:
+            in_escape = False
+        elif ch == "\\":
+            in_escape = True
+        elif ch == '"':
+            quote_count += 1
+    return quote_count % 2 == 1
+
+
+def check_nan_infinity(token):
+    """Check for NaN/Infinity constants in raw header/payload JSON.
+
+    These are not valid JSON per RFC 8259 section 6, but some parsers
+    accept them, creating parser differentials between services.
+    """
+    findings = []
+    for where, raw in (("header", token.header_raw),
+                       ("payload", token.payload_raw)):
+        if not raw:
+            continue
+        matches = []
+        for match in _NAN_INFINITY_RE.finditer(raw):
+            # Skip if inside a JSON string (e.g., "NaN" as a string value)
+            if _is_inside_string(raw, match.start()):
+                continue
+            matches.append(match.group(0))
+        if matches:
+            findings.append(Finding(
+                check_id="nan-infinity",
+                severity="high",
+                title=f"Token {where} contains NaN/Infinity constants",
+                detail="The raw JSON contains %s, which is not valid JSON "
+                       "per RFC 8259. Different JSON parsers may accept or "
+                       "reject these values, creating parser differentials "
+                       "between services that verify the same token."
+                       % ", ".join(sorted(set(matches))),
+                remediation="Use a JSON serializer that produces valid JSON "
+                            "(e.g., encode NaN/Infinity as null or strings); "
+                            "reject tokens containing these values.",
+            ))
+    return findings
+
+
 def _numeric_claim(payload, name):
     value = payload.get(name)
     if isinstance(value, bool):  # bool is an int subclass; not a timestamp
@@ -252,6 +309,7 @@ def audit_token(token, extra_secrets=(), now=None):
     findings += check_weak_secret(token, extra_secrets)
     findings += check_embedded_keys(token)
     findings += check_duplicate_keys(token)
+    findings += check_nan_infinity(token)
     findings += check_lifetime(token, now=now)
     findings += check_sensitive_claims(token)
     return findings

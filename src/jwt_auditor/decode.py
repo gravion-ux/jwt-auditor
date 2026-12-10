@@ -52,7 +52,7 @@ def _decode_json_segment(segment: str, what: str):
         raise TokenError(f"{what} segment is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise TokenError(f"{what} segment must be a JSON object")
-    return data, tracker.duplicates
+    return data, tracker.duplicates, text
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,8 @@ class Token:
     signing_input: bytes  # the ASCII "header.payload" the signature covers
     header_duplicates: list = field(default_factory=list)
     payload_duplicates: list = field(default_factory=list)
+    header_raw: str = ""  # raw JSON text of header segment
+    payload_raw: str = ""  # raw JSON text of payload segment
 
     @property
     def alg(self) -> str:
@@ -85,8 +87,8 @@ def decode_token(text: str) -> Token:
         raise TokenError(
             f"a JWT has exactly 3 dot-separated segments, got {len(parts)}"
         )
-    header, header_dups = _decode_json_segment(parts[0], "header")
-    payload, payload_dups = _decode_json_segment(parts[1], "payload")
+    header, header_dups, header_raw = _decode_json_segment(parts[0], "header")
+    payload, payload_dups, payload_raw = _decode_json_segment(parts[1], "payload")
     signature = b""
     if parts[2]:
         signature = _b64url_decode(parts[2], "signature")
@@ -98,4 +100,6 @@ def decode_token(text: str) -> Token:
         signing_input=".".join(parts[:2]).encode("ascii"),
         header_duplicates=header_dups,
         payload_duplicates=payload_dups,
+        header_raw=header_raw,
+        payload_raw=payload_raw,
     )
