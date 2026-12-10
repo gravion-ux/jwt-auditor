@@ -199,3 +199,34 @@ def test_healthy_token_with_iat_has_no_missing_iat_finding():
     token = decode_token(mint({"alg": "HS256"}, healthy_payload(), key=b"x" * 40))
     findings = audit_token(token, now=NOW)
     assert "missing-issued-at" not in ids(findings)
+
+
+def test_nan_and_infinity_in_payload_flagged():
+    token = decode_token(mint(
+        {"alg": "HS256"},
+        healthy_payload(exp=float("nan"), score=float("inf"), floor=float("-inf")),
+        key=b"x" * 40))
+    findings = audit_token(token, now=NOW)
+    hit = next(f for f in findings if f.check_id == "non-finite-json-number")
+    assert hit.severity == "medium"
+    assert "payload" in hit.title
+    assert "NaN, Infinity, -Infinity" in hit.detail
+
+
+def test_infinity_in_header_flagged():
+    token = decode_token(mint(
+        {"alg": "HS256", "ver": float("inf")}, healthy_payload(), key=b"x" * 40))
+    hits = [f for f in audit_token(token, now=NOW)
+            if f.check_id == "non-finite-json-number"]
+    assert len(hits) == 1
+    assert "header" in hits[0].title
+
+
+def test_nan_and_infinity_inside_strings_are_not_flagged():
+    """Only bare JSON constants count; the same words as string values,
+    keys or substrings are ordinary text."""
+    token = decode_token(mint(
+        {"alg": "HS256", "kid": "Infinity"},
+        healthy_payload(note="NaN", NaN="-Infinity", desc='x":NaN,"y'),
+        key=b"x" * 40))
+    assert "non-finite-json-number" not in ids(audit_token(token, now=NOW))

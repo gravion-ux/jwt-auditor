@@ -63,3 +63,10 @@ def test_decode_command(capsys):
     decoded = json.loads(capsys.readouterr().out)
     assert decoded["header"]["alg"] == "HS256"
     assert decoded["payload"]["sub"] == "1234567890"
+
+
+def test_audit_nan_exp_example_flags_non_finite_number(capsys):
+    # The finding is medium, so the default --fail-on high still exits 0.
+    assert main(["audit", "--format", "json", _example("nan-exp.txt")]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert "non-finite-json-number" in {f["check_id"] for f in report["findings"]}
