@@ -143,6 +143,28 @@ def check_duplicate_keys(token):
     return findings
 
 
+def check_non_finite_numbers(token):
+    findings = []
+    for where, constants in (("header", token.header_non_finite),
+                             ("payload", token.payload_non_finite)):
+        if constants:
+            findings.append(Finding(
+                check_id="non-finite-json-number",
+                severity="medium",
+                title=f"NaN/Infinity constant in the token {where}",
+                detail="The %s contains the bare constant(s) %s. They are not "
+                       "valid JSON (RFC 8259 section 6): strict parsers reject "
+                       "the token while lenient ones accept it, so services "
+                       "verifying the same token can disagree about whether "
+                       "it is valid and what its claims mean."
+                       % (where, ", ".join(constants)),
+                remediation="Reject tokens whose header or payload is not "
+                            "strict JSON; issue tokens with a serializer that "
+                            "refuses non-finite numbers.",
+            ))
+    return findings
+
+
 def _numeric_claim(payload, name):
     value = payload.get(name)
     if isinstance(value, bool):  # bool is an int subclass; not a timestamp
@@ -252,6 +274,7 @@ def audit_token(token, extra_secrets=(), now=None):
     findings += check_weak_secret(token, extra_secrets)
     findings += check_embedded_keys(token)
     findings += check_duplicate_keys(token)
+    findings += check_non_finite_numbers(token)
     findings += check_lifetime(token, now=now)
     findings += check_sensitive_claims(token)
     return findings
