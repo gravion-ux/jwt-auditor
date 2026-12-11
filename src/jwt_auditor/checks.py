@@ -143,6 +143,44 @@ def check_duplicate_keys(token):
     return findings
 
 
+# Single-pass tokenizer matching JSON string literals (with escapes) or
+# bare NaN / Infinity / -Infinity constants outside strings in O(n) time.
+_JSON_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|(?<![a-zA-Z0-9_])(?P<const>-?Infinity|NaN)(?![a-zA-Z0-9_])'
+)
+
+def check_nan_infinity(token):
+    """Check for NaN/Infinity constants in raw header/payload JSON.
+
+    These are not valid JSON per RFC 8259 section 6, but some parsers
+    accept them, creating parser differentials between services.
+    """
+    findings = []
+    for where, raw in (("header", token.header_raw),
+                       ("payload", token.payload_raw)):
+        if not raw:
+            continue
+        matches = [
+            m.group("const")
+            for m in _JSON_TOKEN_RE.finditer(raw)
+            if m.group("const") is not None
+        ]
+        if matches:
+            findings.append(Finding(
+                check_id="nan-infinity",
+                severity="high",
+                title=f"Token {where} contains NaN/Infinity constants",
+                detail="The raw JSON contains %s, which is not valid JSON "
+                       "per RFC 8259. Different JSON parsers may accept or "
+                       "reject these values, creating parser differentials "
+                       "between services that verify the same token."
+                       % ", ".join(sorted(set(matches))),
+                remediation="Use a JSON serializer that produces valid JSON "
+                            "(e.g., encode NaN/Infinity as null or strings); "
+                            "reject tokens containing these values.",
+            ))
+    return findings
+
 def _numeric_claim(payload, name):
     value = payload.get(name)
     if isinstance(value, bool):  # bool is an int subclass; not a timestamp
@@ -252,6 +290,7 @@ def audit_token(token, extra_secrets=(), now=None):
     findings += check_weak_secret(token, extra_secrets)
     findings += check_embedded_keys(token)
     findings += check_duplicate_keys(token)
+    findings += check_nan_infinity(token)
     findings += check_lifetime(token, now=now)
     findings += check_sensitive_claims(token)
     return findings

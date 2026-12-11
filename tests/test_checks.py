@@ -199,3 +199,94 @@ def test_healthy_token_with_iat_has_no_missing_iat_finding():
     token = decode_token(mint({"alg": "HS256"}, healthy_payload(), key=b"x" * 40))
     findings = audit_token(token, now=NOW)
     assert "missing-issued-at" not in ids(findings)
+
+
+def test_nan_in_payload_flagged():
+    """NaN in payload JSON should be flagged as high severity."""
+    header = b64(json.dumps({"alg": "HS256"}).encode())
+    # Use raw JSON with NaN (not valid JSON, but some parsers accept it)
+    payload_raw = b'{"sub": "1", "value": NaN}'
+    payload = b64(payload_raw)
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" in ids(findings)
+    hit = next(f for f in findings if f.check_id == "nan-infinity")
+    assert hit.severity == "high"
+    assert "NaN" in hit.detail
+
+
+def test_infinity_in_header_flagged():
+    """Infinity in header JSON should be flagged."""
+    header_raw = b'{"alg": "HS256", "exp": Infinity}'
+    header = b64(header_raw)
+    payload = b64(json.dumps(healthy_payload()).encode())
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" in ids(findings)
+    hit = next(f for f in findings if f.check_id == "nan-infinity")
+    assert hit.severity == "high"
+    assert "Infinity" in hit.detail
+
+
+def test_negative_infinity_in_payload_flagged():
+    """-Infinity in payload JSON should be flagged."""
+    header = b64(json.dumps({"alg": "HS256"}).encode())
+    payload_raw = b'{"sub": "1", "score": -Infinity}'
+    payload = b64(payload_raw)
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" in ids(findings)
+    hit = next(f for f in findings if f.check_id == "nan-infinity")
+    assert hit.severity == "high"
+    assert "-Infinity" in hit.detail
+
+
+def test_multiple_nan_infinity_flagged_once():
+    """Multiple NaN/Infinity values in same segment should produce one finding."""
+    header = b64(json.dumps({"alg": "HS256"}).encode())
+    payload_raw = b'{"a": NaN, "b": Infinity, "c": -Infinity}'
+    payload = b64(payload_raw)
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" in ids(findings)
+    hit = next(f for f in findings if f.check_id == "nan-infinity")
+    # Should mention all three
+    assert "NaN" in hit.detail
+    assert "Infinity" in hit.detail
+    assert "-Infinity" in hit.detail
+
+
+def test_valid_json_numbers_not_flagged():
+    """Regular numeric values (including large floats) should not be flagged."""
+    header = b64(json.dumps({"alg": "HS256"}).encode())
+    payload_raw = b'{"sub": "1", "value": 1.5, "big": 1e308, "small": -1e-10}'
+    payload = b64(payload_raw)
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" not in ids(findings)
+
+
+def test_nan_in_string_value_not_flagged():
+    """NaN as a string value should not be flagged (it's valid JSON)."""
+    header = b64(json.dumps({"alg": "HS256"}).encode())
+    payload_raw = b'{"sub": "1", "status": "NaN"}'
+    payload = b64(payload_raw)
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" not in ids(findings)
+
+
+def test_nan_infinity_escaped_strings_and_many_constants():
+    """Escaped quotes/backslashes inside strings and many constants scan cleanly."""
+    header = b64(json.dumps({"alg": "HS256"}).encode())
+    # Quoted constants with escaped quotes/backslashes must be ignored,
+    # while unquoted constants across many fields are still detected.
+    entries = [f'"k{i}": "quoted \\"NaN\\" \\\\ Infinity"' for i in range(200)]
+    entries.append('"real_nan": NaN')
+    payload_raw = ("{" + ", ".join(entries) + "}").encode()
+    payload = b64(payload_raw)
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" in ids(findings)
+    hit = next(f for f in findings if f.check_id == "nan-infinity")
+    assert hit.detail.startswith("The raw JSON contains NaN,")
