@@ -274,3 +274,19 @@ def test_nan_in_string_value_not_flagged():
     token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
     findings = audit_token(token, now=NOW)
     assert "nan-infinity" not in ids(findings)
+
+
+def test_nan_infinity_escaped_strings_and_many_constants():
+    """Escaped quotes/backslashes inside strings and many constants scan cleanly."""
+    header = b64(json.dumps({"alg": "HS256"}).encode())
+    # Quoted constants with escaped quotes/backslashes must be ignored,
+    # while unquoted constants across many fields are still detected.
+    entries = [f'"k{i}": "quoted \\"NaN\\" \\\\ Infinity"' for i in range(200)]
+    entries.append('"real_nan": NaN')
+    payload_raw = ("{" + ", ".join(entries) + "}").encode()
+    payload = b64(payload_raw)
+    token = decode_token(f"{header}.{payload}.{b64(b'sig')}")
+    findings = audit_token(token, now=NOW)
+    assert "nan-infinity" in ids(findings)
+    hit = next(f for f in findings if f.check_id == "nan-infinity")
+    assert hit.detail.startswith("The raw JSON contains NaN,")

@@ -143,28 +143,11 @@ def check_duplicate_keys(token):
     return findings
 
 
-# Pattern to detect NaN, Infinity, and -Infinity in raw JSON text.
-# These are not valid JSON per RFC 8259 but some parsers accept them,
-# creating parser differentials between services.
-# We use negative lookbehind/lookahead to avoid matching inside identifiers.
-# We also check for string context separately.
-_NAN_INFINITY_RE = re.compile(r"(?<![a-zA-Z0-9_])(?:-?Infinity|NaN)(?![a-zA-Z0-9_])")
-
-
-def _is_inside_string(text: str, pos: int) -> bool:
-    """Check if position pos in text is inside a JSON string (odd number of unescaped quotes before it)."""
-    # Count unescaped double quotes before pos
-    in_escape = False
-    quote_count = 0
-    for i, ch in enumerate(text[:pos]):
-        if in_escape:
-            in_escape = False
-        elif ch == "\\":
-            in_escape = True
-        elif ch == '"':
-            quote_count += 1
-    return quote_count % 2 == 1
-
+# Single-pass tokenizer matching JSON string literals (with escapes) or
+# bare NaN / Infinity / -Infinity constants outside strings in O(n) time.
+_JSON_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|(?<![a-zA-Z0-9_])(?P<const>-?Infinity|NaN)(?![a-zA-Z0-9_])'
+)
 
 def check_nan_infinity(token):
     """Check for NaN/Infinity constants in raw header/payload JSON.
@@ -177,12 +160,11 @@ def check_nan_infinity(token):
                        ("payload", token.payload_raw)):
         if not raw:
             continue
-        matches = []
-        for match in _NAN_INFINITY_RE.finditer(raw):
-            # Skip if inside a JSON string (e.g., "NaN" as a string value)
-            if _is_inside_string(raw, match.start()):
-                continue
-            matches.append(match.group(0))
+        matches = [
+            m.group("const")
+            for m in _JSON_TOKEN_RE.finditer(raw)
+            if m.group("const") is not None
+        ]
         if matches:
             findings.append(Finding(
                 check_id="nan-infinity",
@@ -198,7 +180,6 @@ def check_nan_infinity(token):
                             "reject tokens containing these values.",
             ))
     return findings
-
 
 def _numeric_claim(payload, name):
     value = payload.get(name)
