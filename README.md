@@ -21,7 +21,7 @@
 checks it against the failure modes seen in real assessments and CVEs:
 `alg=none`, empty signatures, HMAC secrets that fall to a small dictionary,
 tokens that carry their own key material (`jwk`/`jku`/`x5u`/`x5c`), injectable
-`kid` values, duplicate JSON keys, missing or excessive expiry, and sensitive
+`kid` values, duplicate JSON keys and non-standard `NaN`/`Infinity` constants, missing or excessive expiry, and sensitive
 data sitting in the (only base64-encoded) payload. It produces a prioritised
 report — Markdown for humans, JSON for pipelines — with a 0–100 risk score.
 
@@ -42,8 +42,9 @@ calls, nothing is sent anywhere. See [Authorised use & ethics](#authorised-use--
 - **Key-confusion surface** — embedded/referenced key material
   (`jwk`, `jku`, `x5u`, `x5c`) and `kid` values containing path-traversal
   or injection metacharacters.
-- **Parser-differential checks** — duplicate keys in header or payload,
-  which different JSON parsers resolve differently.
+- **Parser-differential checks** — duplicate keys and non-standard
+  `NaN`/`Infinity` constants in header or payload, which different JSON
+  parsers resolve differently.
 - **Lifetime hygiene** — missing `exp`, already-expired tokens, lifetimes
   over 30 days, `nbf` in the future.
 - **Claim hygiene** — payload keys that look like passwords, tokens, card
@@ -51,7 +52,7 @@ calls, nothing is sent anywhere. See [Authorised use & ethics](#authorised-use--
 - **CI-friendly** — exit `1` when findings reach the `--fail-on` severity
   (default `high`), `0` when clean, `2` on usage errors / malformed tokens.
 - **Zero runtime dependencies** — Python standard library only.
-- **Tested** — 38 pytest tests covering decoding, every check family, the
+- **Tested** — 45 pytest tests covering decoding, every check family, the
   dictionary attack, and the CLI end to end.
 
 ## Requirements
