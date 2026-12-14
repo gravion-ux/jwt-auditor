@@ -166,7 +166,7 @@ access anything beyond what your authorisation covers.
 
 ```bash
 pip install pytest pytest-cov
-python -m pytest -q --cov=jwt_auditor --cov-fail-under=85  # 38 tests
+python -m pytest -q --cov=jwt_auditor --cov-fail-under=85  # 45 tests
 ```
 
 ## Sponsors
@@ -205,13 +205,13 @@ because tokens are opaque and rarely reviewed after issuance.
 authorised to assess. Treat sample tokens as secrets: the bundled
 examples are synthetic and safe to share.
 
-**Test strategy.** 38 automated tests cover decoding, every check,
+**Test strategy.** 45 automated tests cover decoding, every check,
 dictionary behaviour, report rendering, and CLI exit codes. CI enforces
 at least 85% coverage and runs CodeQL on every push.
 
 **Measured outcomes.** The bundled weak-secret example is flagged with
 its cracked secret and remediation steps; the healthy example passes
-clean. See `examples/` for both. Full test suite: 38 passed.
+clean. See `examples/` for both. Full test suite: 45 passed.
 
 **One-command setup.**
 
