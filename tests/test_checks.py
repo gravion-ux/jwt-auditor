@@ -290,3 +290,20 @@ def test_nan_infinity_escaped_strings_and_many_constants():
     assert "nan-infinity" in ids(findings)
     hit = next(f for f in findings if f.check_id == "nan-infinity")
     assert hit.detail.startswith("The raw JSON contains NaN,")
+
+
+def test_check_nan_infinity_missing_raw_segments():
+    from jwt_auditor.checks import check_nan_infinity
+    from jwt_auditor.decode import Token
+
+    tok = Token(
+        header={},
+        payload={},
+        signature="",
+        raw="",
+        signing_input="",
+        header_raw="",
+        payload_raw="",
+    )
+    findings = check_nan_infinity(tok)
+    assert any(f.check_id == "nan-infinity-missing-raw" for f in findings)

@@ -159,6 +159,16 @@ def check_nan_infinity(token):
     for where, raw in (("header", token.header_raw),
                        ("payload", token.payload_raw)):
         if not raw:
+            findings.append(Finding(
+                check_id="nan-infinity-missing-raw",
+                severity="low",
+                title=f"Token {where} raw JSON unavailable",
+                detail=f"Raw {where} segment is empty; NaN/Infinity "
+                       "parser-differential check could not run on "
+                       "raw bytes.",
+                remediation="Construct tokens via decode_token() or "
+                            "populate raw JSON segments before auditing.",
+            ))
             continue
         matches = [
             m.group("const")
