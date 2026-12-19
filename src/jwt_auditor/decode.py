@@ -39,6 +39,25 @@ class _DuplicateTracker:
         return obj
 
 
+class _NonFiniteTracker:
+    """parse_constant hook that records NaN / Infinity / -Infinity.
+
+    RFC 8259 section 6 does not allow these, but Python's json module (and
+    several other parsers) accept them while strict parsers reject them --
+    another parser differential. json only calls parse_constant for a bare
+    constant token, never for text inside a string, so {"note": "NaN"} is
+    not recorded. The decoded value is kept as the float Python would give.
+    """
+
+    def __init__(self):
+        self.constants = []
+
+    def hook(self, name):
+        if name not in self.constants:
+            self.constants.append(name)
+        return float(name)
+
+
 def _decode_json_segment(segment: str, what: str):
     raw = _b64url_decode(segment, what)
     try:
@@ -46,13 +65,15 @@ def _decode_json_segment(segment: str, what: str):
     except UnicodeDecodeError as exc:
         raise TokenError(f"{what} segment is not UTF-8 JSON: {exc}") from exc
     tracker = _DuplicateTracker()
+    non_finite = _NonFiniteTracker()
     try:
-        data = json.loads(text, object_pairs_hook=tracker.hook)
+        data = json.loads(text, object_pairs_hook=tracker.hook,
+                          parse_constant=non_finite.hook)
     except json.JSONDecodeError as exc:
         raise TokenError(f"{what} segment is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise TokenError(f"{what} segment must be a JSON object")
-    return data, tracker.duplicates
+    return data, tracker.duplicates, non_finite.constants
 
 
 @dataclass(frozen=True)
@@ -64,6 +85,8 @@ class Token:
     signing_input: bytes  # the ASCII "header.payload" the signature covers
     header_duplicates: list = field(default_factory=list)
     payload_duplicates: list = field(default_factory=list)
+    header_non_finite: list = field(default_factory=list)
+    payload_non_finite: list = field(default_factory=list)
 
     @property
     def alg(self) -> str:
@@ -85,8 +108,8 @@ def decode_token(text: str) -> Token:
         raise TokenError(
             f"a JWT has exactly 3 dot-separated segments, got {len(parts)}"
         )
-    header, header_dups = _decode_json_segment(parts[0], "header")
-    payload, payload_dups = _decode_json_segment(parts[1], "payload")
+    header, header_dups, header_nf = _decode_json_segment(parts[0], "header")
+    payload, payload_dups, payload_nf = _decode_json_segment(parts[1], "payload")
     signature = b""
     if parts[2]:
         signature = _b64url_decode(parts[2], "signature")
@@ -98,4 +121,6 @@ def decode_token(text: str) -> Token:
         signing_input=".".join(parts[:2]).encode("ascii"),
         header_duplicates=header_dups,
         payload_duplicates=payload_dups,
+        header_non_finite=header_nf,
+        payload_non_finite=payload_nf,
     )

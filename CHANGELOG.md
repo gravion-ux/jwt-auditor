@@ -15,6 +15,10 @@ follows [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Case-study documentation and support policy.
+- `non-finite-json-number` check: flags bare `NaN`, `Infinity` and
+  `-Infinity` constants in the token header or payload (not valid JSON
+  per RFC 8259 §6, but accepted by some parsers), with the
+  `examples/nan-exp.txt` example token.
 
 ## [0.1.0] - 2026-11-20
 
