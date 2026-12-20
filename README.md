@@ -43,9 +43,12 @@ calls, nothing is sent anywhere. See [Authorised use & ethics](#authorised-use--
   (`jwk`, `jku`, `x5u`, `x5c`) and `kid` values containing path-traversal
   or injection metacharacters.
 - **Parser-differential checks** — duplicate keys in header or payload,
-  which different JSON parsers resolve differently, and bare `NaN` /
-  `Infinity` / `-Infinity` constants, which are not valid JSON
-  (RFC 8259 §6) but some parsers accept anyway.
+  which different JSON parsers resolve differently, and non-finite
+  numbers (bare `NaN` / `Infinity` / `-Infinity` constants, which are
+  not valid JSON per RFC 8259 §6, or literals such as `1e400` that
+  overflow to infinity), named by claim path (the first 20, then a
+  count of the rest). A non-finite `exp`, `nbf` or `iat` is reported as
+  high, because it can stop a token from ever expiring.
 - **Lifetime hygiene** — missing `exp`, already-expired tokens, lifetimes
   over 30 days, `nbf` in the future.
 - **Claim hygiene** — payload keys that look like passwords, tokens, card
@@ -53,7 +56,7 @@ calls, nothing is sent anywhere. See [Authorised use & ethics](#authorised-use--
 - **CI-friendly** — exit `1` when findings reach the `--fail-on` severity
   (default `high`), `0` when clean, `2` on usage errors / malformed tokens.
 - **Zero runtime dependencies** — Python standard library only.
-- **Tested** — 44 pytest tests covering decoding, every check family, the
+- **Tested** — 72 pytest tests covering decoding, every check family, the
   dictionary attack, and the CLI end to end.
 
 ## Requirements
@@ -125,7 +128,7 @@ $ jwt-auditor audit --file examples/weak-secret.txt
 
 $ jwt-auditor audit --file examples/alg-none.txt   # -> critical alg-none
 $ jwt-auditor audit --file examples/healthy.txt    # -> No findings, exit 0
-$ jwt-auditor audit --file examples/nan-exp.txt    # -> medium non-finite-json-number (exp is NaN)
+$ jwt-auditor audit --file examples/nan-exp.txt    # -> high non-finite-json-number (exp = NaN), exit 1
 ```
 
 ### Just decode
@@ -136,6 +139,13 @@ jwt-auditor decode --file token.txt
 
 Prints the header and payload as JSON plus the signature length. Accepts a
 raw token or an `Authorization: Bearer …` value.
+
+All JSON that jwt-auditor prints (`decode` and `audit --format json`) is
+strict RFC 8259 JSON. If the token itself carries `NaN` or an infinite
+number, that value is printed as the string `"NaN"`, `"Infinity"` or
+`"-Infinity"`, so the output never contains bare constants that strict
+parsers reject. The `non-finite-json-number` finding tells you whether the
+token held a real non-finite number or just a string with that text.
 
 ### Exit codes
 
@@ -168,7 +178,7 @@ access anything beyond what your authorisation covers.
 
 ```bash
 pip install pytest pytest-cov
-python -m pytest -q --cov=jwt_auditor --cov-fail-under=85  # 44 tests
+python -m pytest -q --cov=jwt_auditor --cov-fail-under=85  # 72 tests
 ```
 
 ## Sponsors
@@ -207,13 +217,13 @@ because tokens are opaque and rarely reviewed after issuance.
 authorised to assess. Treat sample tokens as secrets: the bundled
 examples are synthetic and safe to share.
 
-**Test strategy.** 44 automated tests cover decoding, every check,
+**Test strategy.** 72 automated tests cover decoding, every check,
 dictionary behaviour, report rendering, and CLI exit codes. CI enforces
 at least 85% coverage and runs CodeQL on every push.
 
 **Measured outcomes.** The bundled weak-secret example is flagged with
 its cracked secret and remediation steps; the healthy example passes
-clean. See `examples/` for both. Full test suite: 44 passed.
+clean. See `examples/` for both. Full test suite: 72 passed.
 
 **One-command setup.**
 

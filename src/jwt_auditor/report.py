@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from . import __version__
+from .decode import non_finite_name
 from .models import SEVERITY_ORDER, sort_findings
 
 SEVERITY_WEIGHTS = {
@@ -62,8 +63,52 @@ def build_report(token, findings):
     }
 
 
+def json_safe(value):
+    """Copy of value with non-finite floats replaced by strings.
+
+    A token can carry NaN or Infinity (as bare constants or as overflowing
+    literals like 1e400), and json.dumps would write them back out as bare
+    NaN / Infinity, which is not valid JSON (RFC 8259 section 6). Every JSON
+    document jwt-auditor prints goes through here, so the output always
+    parses with a strict parser; the values appear as the strings "NaN",
+    "Infinity" and "-Infinity".
+
+    Dicts are copied as dicts and lists and tuples as lists. The walk uses
+    an explicit stack, so a deeply nested token payload cannot raise
+    RecursionError here.
+    """
+    name = non_finite_name(value)
+    if name is not None:
+        return name
+    if not isinstance(value, (dict, list, tuple)):
+        return value
+    root = {} if isinstance(value, dict) else []
+    stack = [(value, root)]
+    while stack:
+        source, copy = stack.pop()
+        is_dict = isinstance(source, dict)
+        for key, item in (source.items() if is_dict else enumerate(source)):
+            name = non_finite_name(item)
+            if name is not None:
+                item = name
+            elif isinstance(item, (dict, list, tuple)):
+                child = {} if isinstance(item, dict) else []
+                stack.append((item, child))
+                item = child
+            if is_dict:
+                copy[key] = item
+            else:
+                copy.append(item)
+    return root
+
+
+def dumps_strict(obj, **kwargs):
+    """json.dumps that always emits strict RFC 8259 JSON (see json_safe)."""
+    return json.dumps(json_safe(obj), allow_nan=False, **kwargs)
+
+
 def render_json(report):
-    return json.dumps(report, indent=2) + "\n"
+    return dumps_strict(report, indent=2) + "\n"
 
 
 def _md_cell(text):

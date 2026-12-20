@@ -11,7 +11,6 @@ Exit codes:
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -19,7 +18,7 @@ from . import __version__
 from .checks import audit_token
 from .decode import TokenError, decode_token
 from .models import SEVERITIES, meets_threshold
-from .report import build_report, render_json, render_markdown
+from .report import build_report, dumps_strict, render_json, render_markdown
 from .secrets import load_wordlist
 
 AUTHORIZED_USE_NOTICE = (
@@ -48,7 +47,9 @@ def _emit(report, fmt, output):
 
 def cmd_decode(args):
     token = decode_token(_read_token(args))
-    print(json.dumps(
+    # dumps_strict: NaN/Infinity in the token are printed as strings so the
+    # output stays valid JSON for whatever parses it next.
+    print(dumps_strict(
         {"header": token.header, "payload": token.payload,
          "signature_bytes": len(token.signature)},
         indent=2,

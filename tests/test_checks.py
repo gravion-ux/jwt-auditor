@@ -6,7 +6,8 @@ import hmac
 import json
 
 from jwt_auditor.checks import audit_token
-from jwt_auditor.decode import decode_token
+from jwt_auditor.decode import Token, _SegmentScanner, decode_token
+from jwt_auditor.report import build_report, render_json, render_markdown
 
 NOW = 1_800_000_000  # fixed "now" so lifetime checks are deterministic
 
@@ -201,25 +202,99 @@ def test_healthy_token_with_iat_has_no_missing_iat_finding():
     assert "missing-issued-at" not in ids(findings)
 
 
-def test_nan_and_infinity_in_payload_flagged():
+def mint_raw(header_json, payload_json, key=b"x" * 40):
+    """Like mint(), but from JSON text, for numbers json.dumps cannot
+    write (1e400 overflows a double; json.dumps would print Infinity)."""
+    h = b64(header_json.encode())
+    p = b64(payload_json.encode())
+    sig = hmac.new(key, f"{h}.{p}".encode(), hashlib.sha256).digest()
+    return f"{h}.{p}.{b64(sig)}"
+
+
+def non_finite_hits(token):
+    return [f for f in audit_token(token, now=NOW)
+            if f.check_id == "non-finite-json-number"]
+
+
+def test_nan_and_infinity_in_payload_flagged_with_claim_names():
     token = decode_token(mint(
         {"alg": "HS256"},
-        healthy_payload(exp=float("nan"), score=float("inf"), floor=float("-inf")),
+        healthy_payload(score=float("inf"), floor=float("-inf"), ratio=float("nan")),
         key=b"x" * 40))
-    findings = audit_token(token, now=NOW)
-    hit = next(f for f in findings if f.check_id == "non-finite-json-number")
+    [hit] = non_finite_hits(token)
     assert hit.severity == "medium"
     assert "payload" in hit.title
-    assert "NaN, Infinity, -Infinity" in hit.detail
+    assert "score = Infinity, floor = -Infinity, ratio = NaN" in hit.detail
+
+
+def test_nan_exp_is_high():
+    # NaN exp: every comparison is false, so check_lifetime raises nothing
+    # and verifiers may never expire the token. Must trip --fail-on high.
+    token = decode_token(mint(
+        {"alg": "HS256"}, healthy_payload(exp=float("nan")), key=b"x" * 40))
+    findings = audit_token(token, now=NOW)
+    [hit] = [f for f in findings if f.check_id == "non-finite-json-number"]
+    assert hit.severity == "high"
+    assert "exp = NaN" in hit.detail
+    assert "Time claim(s) exp are non-finite" in hit.detail
+    assert not {"token-expired", "long-lived-token"} & ids(findings)
+
+
+def test_non_finite_nbf_and_iat_are_high():
+    token = decode_token(mint(
+        {"alg": "HS256"},
+        healthy_payload(nbf=float("-inf"), iat=float("inf")), key=b"x" * 40))
+    [hit] = non_finite_hits(token)
+    assert hit.severity == "high"
+    assert "Time claim(s) iat, nbf are non-finite" in hit.detail
+
+
+def test_overflowing_exp_literal_is_high():
+    token = decode_token(mint_raw(
+        '{"alg":"HS256"}', '{"sub":"1","iat":%d,"exp":1e400}' % (NOW - 60)))
+    [hit] = non_finite_hits(token)
+    assert hit.severity == "high"
+    assert "exp = Infinity" in hit.detail
+
+
+def test_overflowing_literals_in_header_and_payload_flagged():
+    token = decode_token(mint_raw(
+        '{"alg":"HS256","ver":-1e400}',
+        '{"sub":"1","iat":%d,"exp":%d,"big":1e400}' % (NOW - 60, NOW + 3600)))
+    hits = {f.title: f for f in non_finite_hits(token)}
+    header = hits["NaN/Infinity value in the token header"]
+    payload = hits["NaN/Infinity value in the token payload"]
+    assert "ver = -Infinity" in header.detail
+    assert "big = Infinity" in payload.detail
+    assert header.severity == payload.severity == "medium"
+
+
+def test_nested_non_finite_values_are_named_and_stay_medium():
+    # Only top-level exp/nbf/iat are time claims; a nested "exp" is data.
+    token = decode_token(mint_raw(
+        '{"alg":"HS256"}',
+        '{"sub":"1","iat":%d,"exp":%d,"ctx":{"exp":NaN,"lim":[1,1e400]}}'
+        % (NOW - 60, NOW + 3600)))
+    [hit] = non_finite_hits(token)
+    assert hit.severity == "medium"
+    assert "ctx.exp = NaN, ctx.lim[1] = Infinity" in hit.detail
+
+
+def test_time_claim_names_in_header_are_not_escalated():
+    token = decode_token(mint(
+        {"alg": "HS256", "exp": float("nan")}, healthy_payload(), key=b"x" * 40))
+    [hit] = non_finite_hits(token)
+    assert "header" in hit.title
+    assert hit.severity == "medium"
 
 
 def test_infinity_in_header_flagged():
     token = decode_token(mint(
         {"alg": "HS256", "ver": float("inf")}, healthy_payload(), key=b"x" * 40))
-    hits = [f for f in audit_token(token, now=NOW)
-            if f.check_id == "non-finite-json-number"]
+    hits = non_finite_hits(token)
     assert len(hits) == 1
     assert "header" in hits[0].title
+    assert "ver = Infinity" in hits[0].detail
 
 
 def test_nan_and_infinity_inside_strings_are_not_flagged():
@@ -230,3 +305,50 @@ def test_nan_and_infinity_inside_strings_are_not_flagged():
         healthy_payload(note="NaN", NaN="-Infinity", desc='x":NaN,"y'),
         key=b"x" * 40))
     assert "non-finite-json-number" not in ids(audit_token(token, now=NOW))
+
+
+def test_finding_lists_at_most_20_values_then_counts_the_rest():
+    token = decode_token(mint_raw(
+        '{"alg":"HS256"}',
+        '{"sub":"1","iat":%d,"exp":%d,"a":[%s]}'
+        % (NOW - 60, NOW + 3600, ",".join(["NaN"] * 25))))
+    [hit] = non_finite_hits(token)
+    assert hit.severity == "medium"
+    assert "a[18] = NaN, a[19] = NaN, and 5 more." in hit.detail
+    assert "a[20]" not in hit.detail
+
+
+def test_top_level_exp_after_many_nested_values_is_still_high():
+    # exp is the 31st value, so it is not listed, but severity comes from
+    # every value, not just the listed ones.
+    token = decode_token(mint_raw(
+        '{"alg":"HS256"}',
+        '{"sub":"1","iat":%d,"a":[%s],"exp":NaN}'
+        % (NOW - 60, ",".join(["NaN"] * 30))))
+    [hit] = non_finite_hits(token)
+    assert hit.severity == "high"
+    assert "exp = NaN" not in hit.detail
+    assert "and 11 more." in hit.detail
+    assert "Time claim(s) exp are non-finite" in hit.detail
+
+
+def test_deep_payload_with_many_values_keeps_report_small():
+    # 200 NaNs 5000 objects deep: a 32 KB payload. Built through the hook
+    # bottom-up, as json.loads would, so it runs on every Python.
+    scanner = _SegmentScanner()
+    value = scanner.hook([("k%d" % i, float("nan")) for i in range(200)])
+    for _ in range(5000):
+        value = scanner.hook([("b", value)])
+    payload = scanner.hook([("sub", "1"), ("iat", NOW - 60),
+                            ("exp", NOW + 3600), ("a", value)])
+    token = Token(raw="", header={"alg": "HS256"}, payload=payload,
+                  signature=b"", signing_input=b"",
+                  payload_non_finite=scanner.non_finite(payload))
+    assert len(token.payload_non_finite) == 200
+    [hit] = non_finite_hits(token)
+    assert hit.severity == "medium"
+    assert "a.b.b.b.b.b.b.b[...4986 more...].b.b.b.b.b.b.b.k0 = NaN" in hit.detail
+    assert "and 180 more." in hit.detail
+    report = build_report(token, audit_token(token, now=NOW))
+    assert len(render_json(report)) < 20_000
+    assert len(render_markdown(report)) < 20_000

@@ -35,6 +35,14 @@ _SENSITIVE_CLAIM_RE = re.compile(
 # exp - iat beyond this many seconds is "long-lived" for a bearer token.
 LONG_LIVED_SECONDS = 30 * 24 * 3600
 
+# Registered NumericDate claims (RFC 7519 section 4.1) that verifiers
+# compare against the clock.
+TIME_CLAIMS = ("exp", "nbf", "iat")
+
+# The non-finite-json-number finding names at most this many values, then
+# says how many more there are.
+MAX_LISTED_VALUES = 20
+
 
 def check_algorithm(token):
     findings = []
@@ -145,23 +153,58 @@ def check_duplicate_keys(token):
 
 def check_non_finite_numbers(token):
     findings = []
-    for where, constants in (("header", token.header_non_finite),
-                             ("payload", token.payload_non_finite)):
-        if constants:
-            findings.append(Finding(
-                check_id="non-finite-json-number",
-                severity="medium",
-                title=f"NaN/Infinity constant in the token {where}",
-                detail="The %s contains the bare constant(s) %s. They are not "
-                       "valid JSON (RFC 8259 section 6): strict parsers reject "
-                       "the token while lenient ones accept it, so services "
-                       "verifying the same token can disagree about whether "
-                       "it is valid and what its claims mean."
-                       % (where, ", ".join(constants)),
-                remediation="Reject tokens whose header or payload is not "
-                            "strict JSON; issue tokens with a serializer that "
-                            "refuses non-finite numbers.",
-            ))
+    for where, values in (("header", token.header_non_finite),
+                          ("payload", token.payload_non_finite)):
+        if not values:
+            continue
+        # Name at most MAX_LISTED_VALUES values (deep paths abbreviated) so
+        # a payload full of NaNs cannot blow up the report.
+        listed = ", ".join(f"{v.abbreviated()} = {v.value}"
+                           for v in values[:MAX_LISTED_VALUES])
+        if len(values) > MAX_LISTED_VALUES:
+            listed += ", and %d more" % (len(values) - MAX_LISTED_VALUES)
+        detail = (
+            "The %s holds non-finite number(s): %s. They come from bare "
+            "NaN/Infinity/-Infinity constants, which are not valid JSON "
+            "(RFC 8259 section 6), or from number literals too large for a "
+            "double (such as 1e400), which lenient parsers silently turn "
+            "into infinity. Strict parsers reject the token while lenient "
+            "ones accept it, so services verifying the same token can "
+            "disagree about whether it is valid and what its claims mean."
+            % (where, listed)
+        )
+        severity = "medium"
+        # exp/nbf/iat are what verifiers compare against the clock. NaN
+        # makes every comparison false and an infinite value is beyond any
+        # clock, so a check such as "reject if now >= exp" never fires and
+        # the token never expires. That defeats expiry rather than just
+        # being malformed, so it is high: the default --fail-on high fails
+        # CI. (check_lifetime cannot help here: with exp = NaN none of its
+        # comparisons fire either.) This looks at every value, not only the
+        # ones listed above.
+        time_claims = sorted({v.path[0] for v in values
+                              if where == "payload" and v.depth == 1
+                              and v.path[0] in TIME_CLAIMS})
+        if time_claims:
+            severity = "high"
+            detail += (
+                " Time claim(s) %s are non-finite: every comparison with "
+                "NaN is false and an infinite time is beyond any clock, so "
+                "verifiers may treat the token as never expiring or as "
+                "always valid."
+                % ", ".join(time_claims)
+            )
+        findings.append(Finding(
+            check_id="non-finite-json-number",
+            severity=severity,
+            title=f"NaN/Infinity value in the token {where}",
+            detail=detail,
+            remediation="Reject tokens whose header or payload is not "
+                        "strict JSON or holds out-of-range numbers; issue "
+                        "tokens with a serializer that refuses non-finite "
+                        "numbers, and validate exp/nbf/iat as finite "
+                        "NumericDate values.",
+        ))
     return findings
 
 
