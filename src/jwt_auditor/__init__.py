@@ -9,5 +9,5 @@ Standard library only; fully offline.
 Only audit tokens from systems you own or are authorised to test.
 """
 
-__version__ = "0.1.0"
+__version__ = "1.0.1"
 __all__ = ["__version__"]
