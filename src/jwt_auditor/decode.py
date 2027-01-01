@@ -29,12 +29,18 @@ class _DuplicateTracker:
 
     def __init__(self):
         self.duplicates = []
+        # Companion set so membership checks stay O(1) as duplicates pile up;
+        # checking obj first keeps unique keys off the set entirely.
+        self._duplicate_set = set()
 
     def hook(self, pairs):
         obj = {}
+        seen_dups = self._duplicate_set
+        duplicates = self.duplicates
         for key, value in pairs:
-            if key in obj and key not in self.duplicates:
-                self.duplicates.append(key)
+            if key in obj and key not in seen_dups:
+                seen_dups.add(key)
+                duplicates.append(key)
             obj[key] = value
         return obj
 
