@@ -5,6 +5,10 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Duplicate JSON key tracking no longer does a linear scan of all previously seen duplicates for every repeated key (quadratic time on payloads with many duplicates); a companion `set` now tracks seen duplicate names in O(1) while preserving first-seen order.
+
 ## [1.0.1] - 2026-12-21
 
 ### Fixed

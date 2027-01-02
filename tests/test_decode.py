@@ -60,6 +60,42 @@ def test_decode_detects_duplicate_keys():
     assert token.payload_duplicates == ["sub"]
 
 
+def test_decode_duplicate_keys_keep_first_seen_order_across_nested_objects():
+    raw_header = b'{"alg":"HS256","alg":"HS384","jwk":1,"jwk":2}'
+    raw_payload = (
+        b'{"sub":"1","meta":{"sub":"2","sub":"3","role":"a","role":"b"},'
+        b'"role":"admin","sub":"final",'
+        b'"extra":[{"role":"x","role":"y"}],"role":"last"}'
+    )
+    token = decode_token(".".join([b64(raw_header), b64(raw_payload), b64(b"sig")]))
+    assert token.header_duplicates == ["alg", "jwk"]
+    assert token.payload_duplicates == ["sub", "role"]
+    assert token.header == {"alg": "HS384", "jwk": 2}
+    assert token.payload == {
+        "sub": "final",
+        "meta": {"sub": "3", "role": "b"},
+        "role": "last",
+        "extra": [{"role": "y"}],
+    }
+
+
+def test_decode_many_duplicate_keys_recorded_once_in_order():
+    count = 3000
+    # Three passes over k0..k2999 so every duplicate arrives after many others
+    # are already in the duplicate list.
+    pairs = []
+    for pass_no in range(3):
+        for i in range(count):
+            pairs.append(f'"k{i}":{pass_no * count + i}')
+    token = decode_token(".".join([
+        b64(b'{"alg":"HS256"}'),
+        b64(("{" + ",".join(pairs) + "}").encode()),
+        b64(b"sig"),
+    ]))
+    assert token.payload_duplicates == [f"k{i}" for i in range(count)]
+    assert token.payload == {f"k{i}": 2 * count + i for i in range(count)}
+
+
 def test_decode_empty_signature_is_allowed_to_parse():
     raw = make_token({"alg": "none"}, {"sub": "1"}, signature=b"")
     token = decode_token(raw)
