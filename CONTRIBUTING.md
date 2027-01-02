@@ -114,3 +114,9 @@ dictionary entries and examples can go straight to a pull request.
 4. CI must be green — Python 3.10, 3.11 and 3.12 plus the CLI smoke
    test.
 5. One logical change per PR.
+
+## Reporting a security issue
+
+Do not open a public issue for a vulnerability in this tool. Report it
+privately following [SECURITY.md](SECURITY.md), and do not publish exploit
+details or sensitive data before coordinated remediation.

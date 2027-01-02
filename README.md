@@ -192,6 +192,17 @@ pip install pytest pytest-cov
 python -m pytest -q --cov=jwt_auditor --cov-fail-under=85  # 45 tests
 ```
 
+## Contributing
+
+Contributions are welcome — new checks, weak-secret dictionary entries
+backed by real-world defaults, example tokens and tests. New contributors
+can start with a
+[`good first issue`](https://github.com/gravion-ux/jwt-auditor/labels/good%20first%20issue)
+or a [`help wanted`](https://github.com/gravion-ux/jwt-auditor/labels/help%20wanted)
+issue. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and pull
+request rules. Security issues are reported privately — see
+[SECURITY.md](SECURITY.md).
+
 ## Sponsors
 
 Sponsorship pays for the maintenance, triage and release time behind this tool. Sponsors are
