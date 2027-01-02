@@ -56,7 +56,7 @@ calls, nothing is sent anywhere. See [Authorised use & ethics](#authorised-use--
 - **CI-friendly** — exit `1` when findings reach the `--fail-on` severity
   (default `high`), `0` when clean, `2` on usage errors / malformed tokens.
 - **Zero runtime dependencies** — Python standard library only.
-- **Tested** — 45 pytest tests covering decoding, every check family, the
+- **Tested** — 85 pytest tests covering decoding, every check family, the
   dictionary attack, and the CLI end to end.
 
 ## Requirements
@@ -189,7 +189,7 @@ access anything beyond what your authorisation covers.
 
 ```bash
 pip install pytest pytest-cov
-python -m pytest -q --cov=jwt_auditor --cov-fail-under=85  # 45 tests
+python -m pytest -q --cov=jwt_auditor --cov-fail-under=85  # 85 tests
 ```
 
 ## Contributing
@@ -239,13 +239,13 @@ because tokens are opaque and rarely reviewed after issuance.
 authorised to assess. Treat sample tokens as secrets: the bundled
 examples are synthetic and safe to share.
 
-**Test strategy.** 45 automated tests cover decoding, every check,
+**Test strategy.** 85 automated tests cover decoding, every check,
 dictionary behaviour, report rendering, and CLI exit codes. CI enforces
 at least 85% coverage and runs CodeQL on every push.
 
 **Measured outcomes.** The bundled weak-secret example is flagged with
 its cracked secret and remediation steps; the healthy example passes
-clean. See `examples/` for both. Full test suite: 45 passed.
+clean. See `examples/` for both. Full test suite: 85 passed.
 
 **One-command setup.**
 
